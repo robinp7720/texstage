@@ -8,6 +8,7 @@
     GET /static/...                          their scripts and styles (texstage/web/)
     GET /api/presenter-key                   the presenter key, only to the machine itself:
                                              PowerPoint on the laptop pairs without typing it
+    GET /api/presenting                      the deck selected on this lecturer's laptop, or null
     POST /api/pair, GET|POST /api/pair/<t>,  texstage: pairing a presenter device (devices.py) -
         GET /api/devices, DELETE ...<id>     with the presenter key; the device: POST
                                              /api/pair/claim {token, name}, /api/pair/wait {claim}
@@ -49,12 +50,13 @@ Protocol: one WebSocket per client, JSON messages {"t": type, ...}. A command ma
 with the same id (after a reconnect) is answered from a cache instead of being run twice
 (not the commands that only read: they run again).
 
-    any     hello {role: "host"|"stage"|"display", key | device, deck, bundle, chosen?, ask?}   -> welcome {role, session}
+    any     hello {role: "host"|"stage"|"display", key | device, deck, bundle, chosen?, ask?, follow?}   -> welcome {role, session}
                     (an older build than the deck's running game is refused - newer-build -, unless the
                     lecturer chose it: chosen, the presenter window's deck page; with ask - the presenter
                     window - a build that would end a game of another build with players, answers or ink
                     is refused - replaces-game, its detail: that game - until the window says hello again
-                    without ask; Engine.open_session)
+                    without ask; Engine.open_session. A paired stage with follow receives presenter-deck
+                    and the selected bundle when the laptop changes decks or the device reconnects.)
             join {pin, nickname, join_nonce?}         -> welcome {role, player, token}
             resume {token}                            -> welcome {role, player}
             ping                                      -> pong {now}
@@ -360,6 +362,7 @@ class Conn:
         self.deck: str | None = None
         self.lecturer: str | None = None                   # hosts: whose key they brought
         self.device: str | None = None                     # a paired presenter device's id (devices.py)
+        self.follows_deck = False
         self.qa = False                                    # a phone that shows the audience's questions
         self.key = secrets.token_hex(6)                    # names this connection to the engine (a type's lease)
         self.outbox: deque = deque()
@@ -488,6 +491,7 @@ class Server:
         self.downloads: dict[str, tuple[Path, str, int]] = {}         # ticket -> file, its name, valid until
         self.media: dict[str, tuple[str, str, int]] = {}              # ticket -> bundle ID, relative video file, valid until
         self.conns: dict[str, set[Conn]] = defaultdict(set)    # session id -> connections
+        self.presented: dict[str, str] = {}                    # lecturer -> build selected on their laptop
         self.dirty: set[str] = set()                           # sessions whose hosts need a push
         self.qa_dirty: set[str] = set()                        # ... whose questions changed (M6)
         self.qa_pushed = 0.0
@@ -498,6 +502,28 @@ class Server:
         self.instance = secrets.token_hex(8)       # in /api/status: does an address lead to this server?
 
     # ------------------------------------------------------------ pushing
+    def _playing_build(self, owner, bid):
+        return next((s for s in self.engine.sessions.values() if s.owner == owner and s.bundle == bid), None)
+
+    def presenting(self, owner: str) -> dict | None:
+        bid = self.presented.get(owner)
+        if bid and self._playing_build(owner, bid):
+            b = self.bundles.get(bid)
+            if b and b.open_to(owner):
+                return {"bundle": b.id, "name": b.name}
+        return None
+
+    def select_deck(self, session, bundle):
+        """A laptop opened this build. Paired windows leave their old game before it can send more state."""
+        self.presented[session.owner] = bundle.id
+        target = {"bundle": bundle.id, "name": bundle.name}
+        for sid, connections in self.conns.items():
+            if sid == session.id:
+                continue
+            for c in connections:
+                if c.role == "stage" and c.follows_deck and c.lecturer == session.owner and not c.closing:
+                    c.bye("presenter-deck", "The laptop opened another deck.", detail=target)
+
     def _attach(self, conn: Conn, sid: str):
         if conn.session:
             self.conns[conn.session].discard(conn)
@@ -548,10 +574,15 @@ class Server:
         live = set(self.engine.sessions) | set(self.engine.players)
         for key in [k for k in self.replies if k[1] not in live]:   # retry caches of ended games
             del self.replies[key]
+        for owner, bid in list(self.presented.items()):
+            if self._playing_build(owner, bid) is None:
+                del self.presented[owner]
         for sid in [sid for sid in self.conns if sid not in self.engine.sessions]:
             conns = self.conns.pop(sid)
             pin = self.engine.after(sid)
             for c in conns:
+                if c.closing:
+                    continue
                 if c.role in HOSTS:
                     deck = c.deck
                     new = next((s for s in self.engine.sessions.values()
@@ -895,16 +926,27 @@ class Server:
             raise GameError("bad-key", "wrong presenter key")
         conn.device = device
         deck, bid = _str(msg, "deck"), _str(msg, "bundle")
+        chosen = msg.get("chosen") is True
+        follows = role == "stage" and device is not None and msg.get("follow") is True
+        current = self.presenting(lecturer) if role == "stage" else None
+        if follows and not chosen and current and current["bundle"] != bid:
+            # A sleeping tablet must not reopen an obsolete build or replay slide commands into it.
+            raise GameError("presenter-deck", "The laptop opened another deck.", detail=current)
         b = self.bundles.get(bid) if bid else None
-        if b is None or not b.open_to(lecturer):          # another lecturer's deck: not here for this one
+        if b is None or b.deck != deck or not b.open_to(lecturer):
             raise GameError("unknown-bundle", f"deck {deck}, bundle {bid} is not on this server")
-        s = self.engine.open_session(deck, bid, now, owner=lecturer, chosen=msg.get("chosen") is True,
-                                     ask=msg.get("ask") is True)
+        if follows and not chosen:
+            s = self._playing_build(lecturer, bid)        # following cannot create a game or replace the laptop's PIN
+            if s is None:
+                raise GameError("no-session", "This lecture has ended.")
+        else:
+            s = self.engine.open_session(deck, bid, now, owner=lecturer, chosen=chosen, ask=msg.get("ask") is True)
         try:
             self.snapshot(b)
         except OSError as err:                            # the game goes on from the build folder
             log.warning("could not keep a copy of %s: %s", b.path, err)
         conn.role, conn.deck, conn.lecturer = role, s.deck, lecturer
+        conn.follows_deck = follows
         self._attach(conn, s.id)
         welcome = {"t": "welcome", "re": mid, "role": role, "session": s.id, "pin": s.pin,
                    "activities": stage_types.using}              # (the activity type: the windows' modules for it)
@@ -913,6 +955,9 @@ class Server:
         if role == "stage":                               # a new presentation, or the lecture continued?
             welcome["earlier"] = self.engine.earlier(s.id)
             welcome["presenters"] = sum(1 for c in self.conns[s.id] if c is not conn and c.role == "stage")
+            if device is None and (chosen or current is None) and b.stage_pdf() is not None:
+                self.select_deck(s, b)
+            welcome["presenting"] = self.presented.get(lecturer) == bid
         conn.send(welcome)
         self._sweep()
         self.push(s.id, players=False)
@@ -1379,6 +1424,8 @@ def create_app(config: ServerConfig) -> Starlette:
         try:
             while not conn.closing:
                 text = await ws.receive_text()
+                if conn.closing:
+                    break
                 if len(text) > MESSAGE_MAX:
                     conn.send({"t": "error", "error": "too-large", "message": "message too large"})
                     continue
@@ -1409,6 +1456,12 @@ def create_app(config: ServerConfig) -> Starlette:
         return found
 
     # ------------------------------------------------------------ presenter devices (texstage)
+    async def presenting(request: Request):
+        owner = lecturer(request)
+        if owner is None:
+            return refuse("key-required", "presenter key required", 403)
+        return JSONResponse(server.presenting(owner), headers={"Cache-Control": "private, no-store"})
+
     async def pair_offer(request: Request):
         """A one-time pairing code for the QR code in the presenter window (devices.py)."""
         lect = lecturer(request, devices=False)
@@ -2137,6 +2190,7 @@ def create_app(config: ServerConfig) -> Starlette:
         Route("/addin/icon-{size:int}.png", addin_icon),
         Mount("/static", Static(directory=WEB)),
         Route("/api/presenter-key", presenter_key),
+        Route("/api/presenting", presenting),
         Route("/api/pair", pair_offer, methods=["POST"]),
         Route("/api/pair/claim", pair_claim, methods=["POST"]),
         Route("/api/pair/wait", pair_wait, methods=["POST"]),

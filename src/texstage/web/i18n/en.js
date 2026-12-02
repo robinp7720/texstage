@@ -174,6 +174,7 @@ export default {
     "no-round": "No question has been asked yet.",
     "unknown-bundle": "This deck is not on this server.",
     "newer-build": "A newer build of this deck is being played – open that build instead.",
+    "presenter-deck": "The laptop opened another deck.",
     "has-ink": "This game has ink or whiteboard pages of its own.",
     "no-earlier": "That lecture is not on this server any more.",
     "replaces-game": "A game of this deck runs on another build – choose here which build to present.",
@@ -259,7 +260,7 @@ export default {
     // the laptop's presenter devices (Devices)
     devices: {
       button: "Devices", buttonTitle: "an iPad or a second computer as presenter", title: "Presenter devices",
-      intro: "An iPad or a second computer runs this presenter window too: it steps through the slides, writes and points.",
+      intro: "Paired devices follow the deck you open on this laptop. Use them to advance slides, write or point.",
       paired: (date) => `paired ${date}`, seen: (time) => `seen ${time}`,
       remove: "Remove", removeAsk: "Remove this device? It stops presenting at once.", none: "No device is paired.",
       pair: "Pair a device",

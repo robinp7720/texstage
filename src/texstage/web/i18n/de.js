@@ -159,6 +159,7 @@ export default {
     "no-round": "Es wurde noch keine Frage gestellt.",
     "unknown-bundle": "Dieser Foliensatz ist nicht auf diesem Server.",
     "newer-build": "Ein neuerer Build dieses Foliensatzes wird gerade gespielt – öffnen Sie stattdessen diesen.",
+    "presenter-deck": "Auf dem Laptop wurde ein anderer Foliensatz geöffnet.",
     "has-ink": "Dieses Spiel hat eigene Anmerkungen oder Tafelseiten.",
     "no-earlier": "Diese Vorlesung ist nicht mehr auf diesem Server.",
     "replaces-game": "Auf einem anderen Build dieses Foliensatzes läuft ein Spiel – wählen Sie hier, welchen Build Sie präsentieren.",
@@ -232,7 +233,7 @@ export default {
     },
     devices: {
       button: "Geräte", buttonTitle: "ein iPad oder ein zweiter Rechner zum Präsentieren", title: "Präsentationsgeräte",
-      intro: "Ein iPad oder ein zweiter Rechner öffnet diese Referentenansicht ebenfalls: Damit blättern Sie durch die Folien, schreiben und zeigen.",
+      intro: "Gekoppelte Geräte zeigen den Foliensatz, den Sie auf diesem Laptop öffnen. Damit können Sie blättern, schreiben und auf die Folien zeigen.",
       paired: (date) => `gekoppelt am ${date}`, seen: (time) => `zuletzt aktiv um ${time}`,
       remove: "Entfernen", removeAsk: "Dieses Gerät entfernen? Es kann dann sofort nicht mehr präsentieren.",
       none: "Kein Gerät ist gekoppelt.", pair: "Gerät koppeln",

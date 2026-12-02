@@ -62,6 +62,7 @@ const TAKES = "texstage:takes";        // this tab's recordings, for After the l
 const PREFS = "texstage:prefs";        // notes as page or text, the text's size, pen and highlighter, microphone, dividers
 
 let auth = null;        // the presenter key (text), or a paired device's token ({device})
+let laptopBundle = null; // the last laptop selection seen on this paired device
 let deck = null;        // deck.json of the game's bundle
 let pdf = null;         // its stage PDF (pdfview.js)
 let aspect = 16 / 9;
@@ -129,7 +130,7 @@ async function start() {
     return pairThisDevice(pairing);
   }
   const token = stored(DEVICE);
-  auth = stored(KEY) || await localKey() || (token ? { device: token } : null);
+  auth = token ? { device: token } : stored(KEY) || await localKey();
   if (!auth) return keyForm();
   try {
     await showDecks(true);
@@ -246,7 +247,7 @@ async function pairThisDevice(token) {
     if (w.state === "approved") {
       try { localStorage.setItem(DEVICE, w.device); } catch { /* private mode: paired for this tab */ }
       auth = { device: w.device };
-      return showDecks();
+      return showDecks(true);
     }
     if (w.state !== "claimed") {
       return show(`<p class="error">${esc(w.state === "denied" ? P.denied : P.expired)}</p>${again}`);
@@ -338,6 +339,15 @@ const folderList = () => hostFetch("/api/folders", auth).then((r) => r.json()).c
 const skippedList = () => hostFetch("/api/skipped", auth).then((r) => r.json()).catch(() => []);
 const removedList = () => hostFetch("/api/removed", auth).then((r) => r.json()).catch(() => []);   // Put back
 
+async function laptopDeck() {
+  try {
+    return await (await hostFetch("/api/presenting", auth)).json();
+  } catch (err) {
+    if (err.status === 404) return null;            // a server from before paired devices followed the laptop
+    throw err;
+  }
+}
+
 // a build the server has and does not list - an older one than its deck's newest, or a deck taken off the
 // list -, which texstage present or a reload in the lecture asks for: it opens all the same (null: not here)
 async function unlisted(bundle) {
@@ -350,9 +360,14 @@ async function unlisted(bundle) {
 }
 
 async function showDecks(resume = false, uploaded = "") {
+  const wanted = new URLSearchParams(location.search).get("bundle");    // texstage present: this deck
+  if (auth?.device) {
+    const active = await laptopDeck();
+    laptopBundle = active?.bundle;
+    if (resume && !wanted && active) return openDeck(active);
+  }
   const [decks, folders] = await Promise.all([hostFetch("/api/decks", auth).then((r) => r.json()), folderList()]);
   const [skipped, removed] = await Promise.all([skippedList(), removedList()]);   // (as the deck list's scan found them)
-  const wanted = new URLSearchParams(location.search).get("bundle");    // texstage present: this deck
   let missing = null;
   if (wanted) {
     history.replaceState(null, "", location.pathname + location.hash);  // a reload goes back into it as below
@@ -537,6 +552,12 @@ function library(decks, folders, uploaded = "", skipped = [], removed = []) {
     if (!list.isConnected) return;
     if (!document.hidden && !dragged && !document.querySelector(".dialog, .libmenu")) {
       try {
+        if (!laptop) {
+          const active = await laptopDeck();
+          if (!list.isConnected) return;
+          if (active && active.bundle !== laptopBundle) return followPresentation(active);
+          laptopBundle = active?.bundle;
+        }
         const now = JSON.stringify(await hostFetch("/api/decks", auth).then((r) => r.json()));
         if (list.isConnected && now !== seen) await refresh();
       } catch {
@@ -627,6 +648,7 @@ function library(decks, folders, uploaded = "", skipped = [], removed = []) {
       el.remove();
       resolve(to);
     };
+    el.close = () => finish(undefined);
     el.addEventListener("click", async (e) => {
       const b = e.target.closest("button[data-to]");
       if (b) finish(b.dataset.to || null);
@@ -861,6 +883,7 @@ function listDialog(onClose = () => {}) {
     el.remove();
     if (!quiet) onClose();
   };
+  el.close = () => close(true);
   document.addEventListener("keydown", keys, true);
   el.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) close(); });
   return { el, close };
@@ -1190,7 +1213,7 @@ async function openDeck(d, chosen = false, options = {}) {     // chosen: Presen
         else laser.move(m.x, m.y);
       }
     },
-    onBye: (m) => refused({ code: m.reason, message: m.message }),
+    onBye: (m) => refused({ code: m.reason, message: m.message, detail: m.detail }),
   });
   book = new InkBook(client);
   agent?.destroy();
@@ -1275,22 +1298,14 @@ async function openDeck(d, chosen = false, options = {}) {     // chosen: Presen
     await client.send({ t: "restart" }).catch(alertError);
   };
   $("#decks").onclick = () => {
-    client.close();
-    client = null;
-    state = null;                                     // no game here any more: its keys and clock stop
-    closeOverview();
-    closeQa();
-    closeGallery();
-    closeActivities();
-    agent?.destroy();
-    agent = null;
+    leaveDeck();
     try { sessionStorage.removeItem(LAST); } catch { /* ignore */ }
     showDecks().catch(decksAgain);
   };
   renderTools();
   clearInterval(ticker);
   ticker = setInterval(tickClock, 250);
-  const credentials = typeof auth === "string" ? { key: auth } : { device: auth.device };
+  const credentials = typeof auth === "string" ? { key: auth } : { device: auth.device, follow: true };
   // ask: the server asks first where this build would end a game of another build that has players, answers or
   // ink (replaces-game) - the lecturer chooses (replaceOrKeep); so does this hello again after a break
   const hello = { t: "hello", role: "stage", ...credentials, deck: deck.deck, bundle: deck.bundle, ask: true };
@@ -1307,15 +1322,14 @@ async function openDeck(d, chosen = false, options = {}) {     // chosen: Presen
     if (client !== mine) return;
     if (!replace) return openDeck({ ...d, bundle: err.detail.bundle, stage: true }, true);   // the running build
     try {
-      welcome = await client.login({ ...hello, ask: false, ...(chosen ? { chosen: true } : {}) });
+      welcome = await client.login({ ...hello, ask: false, chosen: true });
     } catch (again) {
       if (client === mine) refused(again);
       return;
     }
   }
   mine.relogin(hello);                             // after a break: the same hello, no choice any more
-  follow.postMessage({ type: "deck", bundle: deck.bundle });     // an open projector window: this deck now - its
-  //                                                               hello after this one's, which may have chosen it
+  if (laptop && welcome.presenting !== false) follow.postMessage({ type: "deck", bundle: deck.bundle });
   clearInterval(pinger);
   pinger = setInterval(ping, 5000);
   ping();
@@ -1323,11 +1337,54 @@ async function openDeck(d, chosen = false, options = {}) {     // chosen: Presen
   else if (chosen && welcome?.earlier && !welcome.presenters) await newOrContinued(welcome.earlier);
 }
 
+function leaveDeck() {
+  client?.close();
+  client = null;
+  channel?.close();
+  channel = null;
+  clearInterval(ticker);
+  clearInterval(pinger);
+  state = local = pending = drawing = swipe = null;
+  typed = "";
+  for (const id of ["deckname", "pin", "join", "rtt", "actions"]) $(`#${id}`).textContent = "";
+  $("#status").className = "status";
+  offline(false);
+  closeOverview();
+  closeQa();
+  closeGallery();
+  closeActivities();
+  agent?.destroy();
+  agent = null;
+}
+
+function followPresentation(active) {
+  laptopBundle = active.bundle;
+  leaveDeck();
+  for (const el of [...document.querySelectorAll(".dialog, .libmenu")].reverse()) {
+    if (el.close) el.close();
+    else el.remove();
+  }
+  return openDeck(active);                    // follow the existing game without choosing a build or starting anew
+}
+
+// Safari may resume a sleeping tab before its socket notices the lost connection.
+async function catchUp() {
+  const previous = client;
+  if (!auth?.device || !previous || !state || document.hidden) return;
+  try {
+    const active = await laptopDeck();
+    if (client === previous && active && active.bundle !== deck.bundle) followPresentation(active);
+  } catch { /* the socket also checks the selection when it reconnects */ }
+}
+document.addEventListener("visibilitychange", catchUp);
+window.addEventListener("online", catchUp);
+
 // The server would not give this window its game, or took it away: a newer build of the deck is played (a
 // window of a build before it, connected again), the device was removed, ... - the deck page, and why.
 function refused(err) {
-  client.close();
-  if (err?.code === "removed") {                   // a device removed in the presenter window
+  if (auth?.device && err?.code === "presenter-deck" && err.detail?.bundle) return followPresentation(err.detail);
+  leaveDeck();
+  if (err?.code === "removed" || (auth?.device && err?.code === "bad-key")) {
     forget();
     speak(null);
     keyForm(T.presenter.removed);
@@ -1350,9 +1407,11 @@ async function newOrContinued(e) {
   // the deck's ink and whiteboard pages from before: a new presentation leaves them to the lecture
   // they belong to (in the archive), a continuation goes on with them (docs/architecture/texstage-design.md, 24)
   const E = T.presenter.earlier;
+  const mine = client;
   const left = [e.frames ? E.ink(e.frames) : "", e.boards ? E.boards(e.boards) : ""].filter(Boolean);
   const what = left.length > 1 ? E.both(...left) : left[0] || "";
   const fresh = await ask([E.ask(lectureTime(e.at), what), e.open ? E.newGame : ""].filter(Boolean).join(" "), E.fresh, E.goOn);
+  if (client !== mine) return;
   let r = null;
   if (fresh && e.open) r = await client.send({ t: "lecture.new" }).catch(alertError);
   else if (!fresh && !e.open) r = await client.send({ t: "lecture.continue", game: e.game }).catch(alertError);
@@ -1416,7 +1475,8 @@ async function ping() {
 }
 
 function send(cmd) {
-  return client.send(cmd).catch(alertError);
+  const mine = client;
+  return mine.send(cmd).catch((err) => { if (mine === client) alertError(err); });
 }
 
 function sendTyped(msg) {
@@ -1432,7 +1492,7 @@ function sendTyped(msg) {
 let telling = null;          // the error a dialog shows now
 function alertError(err) {
   // one dialog for one error: the commands queued while the connection was gone fail together, each with it
-  if (err?.code === "no-round") return;
+  if (err?.code === "no-round" || err?.code === "presenter-deck") return;
   alertText(why(err));
 }
 

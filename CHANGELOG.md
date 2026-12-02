@@ -2,6 +2,8 @@
 
 ## Unreleased — 1.0.1.dev1 candidate
 
+- A paired iPad or second presenter now follows the deck selected on the laptop
+  and returns to the current slide after reconnecting.
 - The server's state files - the deck page's `library.json`, `lecturers.json`
   and `devices.json` - are saved again for a moment when Windows refuses to
   replace one: a virus scanner or the search indexer may still hold a file

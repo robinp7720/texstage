@@ -772,7 +772,7 @@
               ],
               [
                 "Devices",
-                "On the laptop choose Pair a device. Open or scan the offered link on the other device, then approve the request on the laptop. Only approve devices you intend to give presenter control."
+                "On the laptop choose Pair a device. Open or scan the offered link on the other device, then approve the request on the laptop. The paired presenter opens the current deck and follows later deck changes, including when it reconnects. Only approve devices you intend to give presenter control."
               ],
               [
                 "Record",

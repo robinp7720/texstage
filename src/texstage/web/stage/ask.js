@@ -45,6 +45,7 @@ function open(text, { yes = words().ok, no = null, field = null } = {}) {
       before?.focus?.({ preventScroll: true });
       resolve(input ? (yes ? input.value : null) : yes);
     };
+    el.close = () => finish(false);   // a paired presenter has moved to another deck
     el.querySelector('[data-answer="yes"]').onclick = () => finish(true);
     el.querySelector('[data-answer="no"]')?.addEventListener("click", () => finish(false));
     document.addEventListener("keydown", keys, true);

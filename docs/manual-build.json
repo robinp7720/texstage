@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "inputs": {
-    "docs/manual-content.json": "6902ae919506c03a3cdfe9d3f394a1a4dcd61dd52fe5b52bffba478f80b7d2be",
+    "docs/manual-content.json": "74497e899972acdf9a5ae794924e32a2629dd9f3dfe566bd28464e874815e629",
     "docs/images/manual/captures.json": "4ecacaf258de088eb243ed6cb3c2992fb08f11358de734ea0a94bddbd9760f3f",
     "maintenance/build_manual.py": "74ff86428112f357d8796d4222a57aeaa07548bbde1052b3080993cca25d1dea",
     "maintenance/manual_latex.py": "abb8070eb9058ad92c7f2b9bc803e2897bda14b2e3de26857429f103d4b83766",
@@ -10,9 +10,9 @@
     "docs/latex-reference-inventory.json": "be9df18c217cb5dcfb0ac908d6093828b10b0f31a579a6cd13d642d056a1688f"
   },
   "outputs": {
-    "manual.md": "bac714bf83a7d4e9a9a74455a91f0818cb2d2ff3fcd45225a221ad9f62fb0830",
-    "manual.pdf": "a141fbd1fce8c7c8d3f7e97ebae041e9e01fd302d65f8c420f3e14234766c535",
-    "manual-latex/main.tex": "39ee16ca480a2dd83f449745fb8cdd4f8e658dfef59ed55a8931a31ad688838a",
+    "manual.md": "2a3f305b305053c0034ce4285e70e5be59a2252ab0da421599a7664e09d9df9e",
+    "manual.pdf": "f8dcda87eb25169f238e8532d1298969990ad6e0a079405c7c337c019f7411f6",
+    "manual-latex/main.tex": "1a4fd14dc6eb1ea326773270760cbab252c600cc745aeae2d8f2b7c269b612e2",
     "latex-reference.md": "72fbffd5372b175f510a47b3f90afe6e10c9eaa2a963b12bf1e80106080b7d27",
     "installation.md": "b6e8e51f1174e1fffcddc441d79f8cfd5274ff09fc16a4b2863fc42042c88ede"
   }

@@ -6,7 +6,11 @@ from __future__ import annotations
 
 import json
 
-from test_server import KEY, recv, world  # noqa: F401  (the fixture)
+from starlette.testclient import TestClient
+
+from fake_bundle import make_bundle
+from test_server import KEY, config, join, recv, say_hello, world  # noqa: F401  (the fixture)
+from texstage.server.app import create_app
 from texstage.server.devices import PAIR_MS, Devices
 
 
@@ -69,3 +73,76 @@ def test_pairing_codes_expire_and_only_hashes_are_kept(tmp_path):
     (entry,) = json.loads(stored).values()
     assert entry["owner"] == "ada" and entry["name"] == "iPad" and token not in stored    # only its hash
     assert devices.who(token, 4000)[0] == "ada" and devices.who("guess", 4000) is None
+
+
+def paired_presenter(app, owner):
+    devices = app.state.server.devices
+    pair = devices.offer(owner, 0)
+    claim = devices.claim(pair.token, "Tablet", 1)
+    devices.decide(owner, pair.token, True, 2)
+    return devices.wait(claim.claim, 3).device
+
+
+def test_paired_devices_follow_their_lecturers_selection(tmp_path):
+    a = make_bundle(tmp_path / "bundles", deck="a", title="First", stage="pdf")
+    b = make_bundle(tmp_path / "bundles", deck="b", title="Second", stage="pdf")
+    app = create_app(config(tmp_path))
+    other = app.state.server.lecturers.add("other")
+    token = paired_presenter(app, "local")
+    credentials = {"key": None, "device": token, "follow": True}
+    headers = {"X-Texquiz-Device": token}
+    with TestClient(app) as api, api.websocket_connect("/ws") as laptop, api.websocket_connect("/ws") as tablet:
+        assert api.get("/api/presenting").status_code == 403
+        assert api.get("/api/presenting", headers=headers).json() is None
+        first = say_hello(laptop, a, role="stage", chosen=True)
+        assert say_hello(tablet, a, role="stage", **credentials)["session"] == first["session"]
+        with api.websocket_connect("/ws") as window:
+            for role in ("display", "host", "stage"):     # a projector, console or passive laptop tab
+                assert say_hello(window, b, role=role)["t"] == "welcome"
+            say_hello(window, b, role="stage", key=other, chosen=True)
+            say_hello(window, b, role="stage", chosen=True, **credentials)
+        assert api.get("/api/presenting", headers=headers).json()["bundle"] == a.id
+        assert api.get("/api/presenting", headers={"X-Texquiz-Key": other}).json()["bundle"] == b.id
+        with api.websocket_connect("/ws") as phone:
+            join(phone, first["pin"], "Student")
+            second = say_hello(laptop, b, role="stage", chosen=True)
+            switched = recv(tablet, "bye")
+            assert switched["reason"] == "presenter-deck"
+            assert switched["detail"] == {"bundle": b.id, "name": "Second"}
+            current = api.get("/api/presenting", headers=headers)
+            assert "no-store" in current.headers["Cache-Control"] and current.json() == switched["detail"]
+            assert recv(phone, "state")["session"]["pin"] == first["pin"]
+        with api.websocket_connect("/ws") as awake:
+            stale = say_hello(awake, a, role="stage", **credentials)
+            assert stale["error"] == "presenter-deck" and stale["detail"] == switched["detail"]
+            assert say_hello(awake, b, role="stage", **credentials)["session"] == second["session"]
+        # Closing and reloading the old laptop tab cannot reclaim selection.
+        say_hello(laptop, a, role="stage")
+        assert api.get("/api/presenting", headers=headers).json()["bundle"] == b.id
+        assert api.post(f"/api/decks/b/lectures/{second['session']}/end", headers={"X-Texquiz-Key": KEY}).is_success
+        assert api.get("/api/presenting", headers=headers).json() is None
+        with api.websocket_connect("/ws") as late:
+            assert say_hello(late, b, role="stage", **credentials)["error"] == "no-session"
+            say_hello(late, b, role="host")
+            assert api.get("/api/presenting", headers=headers).json() is None
+
+
+def test_following_a_rebuilt_deck_waits_for_the_laptops_confirmation(tmp_path):
+    old = make_bundle(tmp_path / "bundles", title="Original", stage="pdf")
+    new = make_bundle(tmp_path / "bundles", title="Rebuilt", stage="pdf")
+    app = create_app(config(tmp_path))
+    credentials = {"key": None, "device": paired_presenter(app, "local"), "follow": True}
+    with TestClient(app) as api, api.websocket_connect("/ws") as laptop, api.websocket_connect("/ws") as tablet:
+        first = say_hello(laptop, old, role="stage", chosen=True)
+        say_hello(tablet, old, role="stage", **credentials)
+        tablet.send_json({"t": "board", "after": 256, "kind": "blank", "id": "board"})
+        recv(tablet, "ok")
+        refused = say_hello(laptop, new, role="stage", chosen=True, ask=True)
+        assert refused["error"] == "replaces-game"
+        assert api.get("/api/presenting", headers={"X-Texquiz-Key": KEY}).json()["bundle"] == old.id
+        second = say_hello(laptop, new, role="stage", chosen=True)
+        assert second["pin"] != first["pin"]
+        assert recv(tablet, "bye")["detail"]["bundle"] == new.id
+        with api.websocket_connect("/ws") as awake:
+            assert say_hello(awake, old, role="stage", **credentials)["error"] == "presenter-deck"
+            assert say_hello(awake, new, role="stage", **credentials)["pin"] == second["pin"]

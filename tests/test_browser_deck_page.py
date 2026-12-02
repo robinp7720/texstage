@@ -7,8 +7,8 @@ order Recently presented, a phone-wide page that keeps a card's name on a line, 
 list coming back with Undo or Put back."""
 from __future__ import annotations
 
-from fake_bundle import make_bundle
-from test_browser_smoke import WINDOW, browser, host, join, new_page, running, wait_until  # noqa: F401  (the fixtures)
+from fake_bundle import QUIZZES, make_bundle
+from test_browser_smoke import WINDOW, browser, host, join, new_page, present, running, wait_until  # noqa: F401
 
 PHONE_WIDE = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True, "device_scale_factor": 2}
 
@@ -29,6 +29,73 @@ def deck_page(new_page, live, **options):
 
 def card(page, name: str):
     return page.locator(".deckcard").filter(has=page.get_by_text(name, exact=True))
+
+
+def test_paired_tablet_follows_deck_changes_and_returns_to_the_live_slide(new_page, tmp_path):
+    from playwright.sync_api import expect
+
+    alpha = make_bundle(tmp_path / "bundles", deck="alpha", title="Alpha", quizzes={}, stage="pdf")
+    rdf = make_bundle(tmp_path / "bundles", deck="rdf", title="02 RDF basics", stage="pdf")
+    gamma = make_bundle(tmp_path / "bundles", deck="gamma", title="Gamma", quizzes={"pick": QUIZZES["pick"]}, stage="pdf")
+    with running(tmp_path) as live:
+        laptop = present(new_page, live, alpha)
+        tablet = new_page(viewport={"width": 1024, "height": 768}, is_mobile=True, has_touch=True)
+        tablet.add_init_script("""window.WebSocket = class extends WebSocket {
+          constructor(...args) { super(...args); window.lectureSocket = this; }
+        }""")
+        laptop.click("#devices")
+        laptop.click("#pairnew")
+        offer = laptop.locator(".dialog .url").inner_text()
+        tablet.goto(f"{live.url}/stage#{offer.split('#')[1]}")
+        laptop.click("#allow")
+        laptop.click("#closedlg")
+
+        def same_deck(name):
+            expect(tablet.locator("#deckname")).to_have_text(name)
+            expect(tablet.locator("#pin")).to_have_text(laptop.locator("#pin").inner_text())
+            expect(tablet.locator("#where")).to_have_text(laptop.locator("#where").inner_text())
+            expect(tablet.locator("#devices")).to_have_count(0)      # still the paired device
+
+        def choose(bundle):
+            laptop.click("#morebtn")
+            laptop.click("#decks")
+            laptop.locator(f"[data-present='{bundle.id}']").click()
+            expect(laptop.locator("#pin")).to_contain_text("PIN")
+
+        same_deck("Alpha")                              # approval opens the deck and current slide
+        tablet.click("#reset")                          # a prompt from the old lecture must leave with it
+        expect(tablet.locator(".dialog")).to_be_visible()
+        with tablet.expect_response(lambda r: r.url.endswith(f"/api/deck/{rdf.id}/pdf")) as pdf:
+            choose(rdf)
+        assert pdf.value.body() == rdf.pdf
+        same_deck("02 RDF basics")
+        expect(tablet.locator(".dialog")).to_have_count(0)
+        tablet.click("#next")
+        expect(laptop.locator("#where")).to_contain_text("frame 2 /")
+        same_deck("02 RDF basics")
+
+        tablet.context.set_offline(True)
+        tablet.evaluate("window.lectureSocket.close()")
+        expect(tablet.locator("#offline")).to_be_visible()
+        tablet.click("#prev")                           # queued against RDF while the tablet was asleep
+        choose(gamma)
+        laptop.click("#next")
+        expect(laptop.locator("#where")).to_contain_text("frame 2 /")
+        tablet.context.set_offline(False)
+        same_deck("Gamma")                              # the stale command must not reach the new game
+        assert tablet.locator(".dialog .ask").all_text_contents() == []
+        tablet.click("#prev")
+        expect(laptop.locator("#where")).to_contain_text("frame 1 /")
+        tablet.goto("about:blank")                      # the tab keeps its old sessionStorage
+        choose(alpha)
+        tablet.goto(f"{live.url}/stage")
+        same_deck("Alpha")                              # latest selection wins over the saved bundle
+        tablet.click("#morebtn")
+        tablet.click("#decks")
+        tablet.locator(".deckcard").first.wait_for()
+        choose(rdf)
+        expect(tablet.locator("#deckname")).to_have_text("02 RDF basics", timeout=15000)
+        same_deck("02 RDF basics")                      # a paired device waiting in the library follows too
 
 
 def test_the_running_lecture_continues_and_the_last_presented_comes_first(new_page, tmp_path):

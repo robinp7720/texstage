@@ -79,7 +79,7 @@ export class Stage {
       if (b && this.send) this.send({ t: b.dataset.cmd, quiz: this.slide?.quiz, ...(b.dataset.cmd === "extend" ? { seconds: 10 } : {}) });
     });
     const loop = () => {
-      requestAnimationFrame(loop);                       // first: an error must not stop the clock
+      if (el.isConnected) requestAnimationFrame(loop);   // a replaced deck gets one final tick to release its boxes
       try {
         this.tick();
       } finally {
