@@ -2,6 +2,8 @@
 
 ## Unreleased — 1.0.1.dev1 candidate
 
+- Participants can drag anywhere on an answer card to put the steps in order on a phone.
+  The up and down arrows also move items, and **Submit** sends the chosen order.
 - A paired iPad or second presenter now follows the deck selected on the laptop
   and returns to the current slide after reconnecting.
 - The server's state files - the deck page's `library.json`, `lecturers.json`

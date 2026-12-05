@@ -73,9 +73,16 @@ button.main:disabled { opacity: .45; }
 .answer.selected::after { content: "✓"; position: absolute; top: 4px; right: 10px; font-size: 22px; font-weight: 900; color: var(--ink); }
 .answer.dim { opacity: .35; }
 
-.order { display: flex; flex-direction: column; gap: 8px; }
+.order { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .order .item { display: flex; align-items: center; gap: 8px; }
-.order .answer { flex: 1; min-height: 64px; cursor: default; }
+.order .answer { flex: 1; min-height: 64px; cursor: grab; transition: none; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.order .answer:active { transform: none; }
+.order .answer img { pointer-events: none; }
+.order .shape { align-content: center; gap: 4px; }
+.order .shape::after { content: ""; width: 15px; height: 8px; background: radial-gradient(circle, #fff 1.4px, transparent 1.6px) 0 0 / 5px 4px; }
+.order .dragging { position: relative; z-index: 1; }
+.order .dragging .answer { cursor: grabbing; box-shadow: 0 5px 14px rgba(30, 10, 60, .3); outline: 2px solid var(--brand); }
 .order .moves { display: flex; flex-direction: column; gap: 4px; }
 .order .moves button { width: 48px; height: 36px; font-size: 18px; border-radius: 10px; border: 2px solid #cfc8e0; background: #fff; cursor: pointer; }
 

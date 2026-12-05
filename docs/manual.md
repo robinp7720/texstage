@@ -385,7 +385,7 @@ Reveal view for the planet question. The correct answer is marked and the author
 
 ## Use the different answer formats
 
-For **multiple choice**, tap every intended answer and then **Submit**; selected answers have check marks. For **numeric** questions, set the slider or enter a number, check its units and submit. For **ordering**, use the up/down buttons to arrange the items before submitting.
+For **multiple choice**, tap every intended answer and then **Submit**. Selected answers have check marks. For **numeric** questions, set the slider or enter a number, check its units and submit. For **ordering**, drag anywhere on a card to move it, or use the up/down buttons. Tap **Submit** when the items are in order.
 
 Text and open-response questions provide a text field. Sketch questions provide a drawing pad with pen colors, Undo, Clear and Submit. A poll can use one or several choices and has no correct answer. Follow the instructions shown on that round.
 

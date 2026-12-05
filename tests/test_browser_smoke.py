@@ -190,6 +190,19 @@ def join(new_page, live: Live, pin: str, nickname: str):
     return phone
 
 
+def touch_point(locator, y_fraction=0.5):
+    box = locator.bounding_box()
+    return {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] * y_fraction}
+
+
+def send_touch(session, event, point=None):
+    session.send("Input.dispatchTouchEvent", {"type": event, "touchPoints": [point] if point else []})
+
+
+def answer_order(phone, selector=".order img"):
+    return phone.locator(selector).evaluate_all("(images) => images.map(image => image.alt)")
+
+
 def test_a_phone_joins_types_a_number_and_sees_the_reveal(new_page, tmp_path):
     """A numeric question without min and max was a type=number field: an empty Submit sent 0, an iPhone's
     keypad has no minus, a typed 3,5 could be lost (A5). Text with a ± key now, Submit once it is a number."""
@@ -211,6 +224,91 @@ def test_a_phone_joins_types_a_number_and_sees_the_reveal(new_page, tmp_path):
         assert "-6.5" in phone.inner_text("#app")
         h.ask({"t": "slide", "slide": fb.slide("reveal", "size"), "id": 3})
         phone.get_by_text("Not quite").wait_for()                      # 6 was right
+        h.close()
+
+
+def test_a_phone_reorders_steps_by_touch_and_submits_the_displayed_sequence(new_page, tmp_path):
+    fb = make_bundle(tmp_path / "bundles", quizzes={"steps": QUIZZES["steps"]}, time=90)
+    with running(tmp_path) as live:
+        h, pin = host(live, fb)
+        phone = join(new_page, live, pin, "Ada")
+        h.ask({"t": "slide", "slide": fb.slide("question", "steps"), "id": 2})
+        phone.locator(".order").wait_for()
+        touch = phone.context.new_cdp_session(phone)
+
+        def card(item):
+            return phone.locator(f'.order [data-id="{item}"] .answer')
+
+        send_touch(touch, "touchStart", touch_point(card("C").locator(".face"), 0.15))
+        send_touch(touch, "touchMove", touch_point(card("A"), 0.25))
+        assert answer_order(phone) == ["C", "A", "B"]
+        send_touch(touch, "touchCancel")
+        assert answer_order(phone) == ["A", "B", "C"]
+
+        send_touch(touch, "touchStart", touch_point(card("A").locator("img")))
+        send_touch(touch, "touchMove", touch_point(card("C"), 0.75))
+        send_touch(touch, "touchEnd")
+        assert answer_order(phone) == ["B", "C", "A"]
+        send_touch(touch, "touchStart", touch_point(card("C").locator(".shape")))
+        send_touch(touch, "touchMove", touch_point(card("B"), 0.25))
+        send_touch(touch, "touchEnd")
+        assert answer_order(phone) == ["C", "B", "A"]
+        up = phone.get_by_role("button", name="Answer A, up")
+        up.tap()                                                     # the first tap after a fast drag
+        assert answer_order(phone) == ["C", "A", "B"]
+        phone.get_by_role("button", name="Answer A, down").tap()
+        assert answer_order(phone) == ["C", "B", "A"]
+        up.press("Enter")
+        assert up.evaluate("(button) => button === document.activeElement")
+        assert answer_order(phone) == ["C", "A", "B"]
+        assert phone.get_by_role("button", name="Answer C, up").is_disabled()
+        assert phone.get_by_role("button", name="Answer B, down").is_disabled()
+
+        h.ask({"t": "pause", "id": "p"})
+        phone.get_by_text("Paused", exact=True).wait_for()
+        h.ask({"t": "continue", "id": "c"})
+        phone.locator(".order").wait_for()
+        assert answer_order(phone) == ["C", "A", "B"]
+        phone.tap("#send")
+        phone.get_by_text("Answer sent").wait_for()
+        assert answer_order(phone, ".mine-list img") == ["C", "A", "B"]
+        h.ask({"t": "slide", "slide": fb.slide("reveal", "steps"), "id": 3})
+        phone.get_by_text("Correct!", exact=True).wait_for()
+        h.close()
+
+
+def test_a_phone_can_scroll_beside_the_cards_and_drag_to_an_offscreen_step(new_page, tmp_path):
+    steps = ("order", {"answers": 6}, {"order": list("FABCDE")})
+    fb = make_bundle(tmp_path / "bundles", quizzes={"steps": steps}, time=90)
+    with running(tmp_path) as live:
+        h, pin = host(live, fb)
+        phone = join(new_page, live, pin, "Ada")
+        phone.set_viewport_size({"width": 375, "height": 400})
+        h.ask({"t": "slide", "slide": fb.slide("question", "steps"), "id": 2})
+        cards = phone.locator(".order .face")
+        cards.first.wait_for()
+        touch = phone.context.new_cdp_session(phone)
+
+        point = touch_point(cards.nth(1))
+        point["x"] = 8                                               # swipe in the page margin to scroll
+        send_touch(touch, "touchStart", point)
+        send_touch(touch, "touchMove", {**point, "y": point["y"] - 60})
+        send_touch(touch, "touchMove", {**point, "y": point["y"] - 120})
+        send_touch(touch, "touchEnd")
+        wait_until(phone, "scrollY > 0")
+        assert answer_order(phone) == list("ABCDEF")
+
+        last = cards.last
+        last.scroll_into_view_if_needed()
+        assert cards.first.bounding_box()["y"] < 0
+        point = touch_point(last)
+        send_touch(touch, "touchStart", point)
+        send_touch(touch, "touchMove", {**point, "y": 12})           # hold at the top to reach the first item
+        wait_until(phone, "document.querySelector('.order img').alt === 'F'", timeout=5000)
+        send_touch(touch, "touchEnd")
+        phone.tap("#send")
+        phone.get_by_text("Answer sent").wait_for()
+        assert answer_order(phone, ".mine-list img") == list("FABCDE")
         h.close()
 
 

@@ -50,7 +50,7 @@ export default {
     yourNumber: "Ihre Zahl", sign: "Vorzeichen wechseln", notNumber: "Bitte eine Zahl eingeben – 42 oder 3,5.",
     kicked: "Sie wurden aus dem Spiel entfernt.", offline: "Verbindung wird wiederhergestellt …", typeHere: "Ihre Antwort",
     several: "Mehrere Antworten können richtig sein", tickAll: "Alles Zutreffende ankreuzen",
-    orderHint: "In die richtige Reihenfolge bringen", practice: "Übungsrunde – ohne Punkte",
+    orderHint: "Zum Sortieren können Sie jede Karte an beliebiger Stelle ziehen oder die Pfeile nutzen.", practice: "Übungsrunde – ohne Punkte",
     answerWas: "Richtige Antwort", up: "nach oben", down: "nach unten", bonus: "Serienbonus",
     answer: "Antwort", questionPicture: "Die Frage, wie vorne gezeigt",
     waitReveal: "Gleich kommt die Auflösung …", reading: "Lesen Sie die Frage – gleich kommen die Antworten.",

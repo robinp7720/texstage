@@ -56,7 +56,7 @@ export default {
     yourNumber: "Your number", sign: "Change the sign", notNumber: "Please type a number – 42 or 3.5.",
     kicked: "You have been removed from the game.", offline: "Reconnecting …", typeHere: "Your answer",
     several: "Several answers can be correct", tickAll: "Tick all that apply",
-    orderHint: "Put them in the right order", practice: "Practice round – no points",
+    orderHint: "Drag anywhere on a card to move it, or use the arrows.", practice: "Practice round – no points",
     answerWas: "Right answer", up: "up", down: "down", bonus: "streak bonus",
     answer: "Answer", questionPicture: "The question, as shown at the front",
     waitReveal: "The answer comes next …", reading: "Read the question – the answers come next.",

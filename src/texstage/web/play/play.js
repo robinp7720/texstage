@@ -16,6 +16,7 @@
 import { browserLanguage, errorText, languageOf, markLanguage, supported, texts } from "/static/i18n/i18n.js";
 import { ActivityScreen } from "/static/play/activity.js";
 import { StepScreen, parseNumber, phoneLanguage, stepShown } from "/static/play/activities.js";
+import { bindOrder } from "/static/play/order.js";
 import { Kinds } from "/static/kinds.js";
 import { Client } from "/static/shared/client.js";
 import { color, shapeSVG } from "/static/shared/shapes.js";
@@ -432,10 +433,10 @@ function question(r) {
   } else if (kind === "order") {
     d.order ||= q.answers.map((a) => a.id);
     const byId = Object.fromEntries(q.answers.map((a) => [a.id, a]));
-    body = `<p>${esc(T.orderHint)}</p><div class="order">${d.order.map((id, i) => `<div class="item">
+    body = `<p>${esc(T.orderHint)}</p><ol class="order" role="list">${d.order.map((id) => `<li class="item" data-id="${esc(id)}">
         <div class="answer" style="--c:${color(byId[id].shape)}">${answerFace(byId[id], scale)}</div>
-        <div class="moves"><button data-move="${i}" data-dir="-1" aria-label="${esc(`${answerLabel(byId[id])}, ${T.up}`)}" ${i === 0 ? "disabled" : ""}>▲</button>
-        <button data-move="${i}" data-dir="1" aria-label="${esc(`${answerLabel(byId[id])}, ${T.down}`)}" ${i === d.order.length - 1 ? "disabled" : ""}>▼</button></div></div>`).join("")}</div>
+        <div class="moves"><button data-dir="-1" aria-label="${esc(`${answerLabel(byId[id])}, ${T.up}`)}">▲</button>
+        <button data-dir="1" aria-label="${esc(`${answerLabel(byId[id])}, ${T.down}`)}">▼</button></div></li>`).join("")}</ol>
       <button class="main" id="send">${esc(T.send)}</button>`;
   } else if (kind === "numeric") {
     const n = q.numeric || {};
@@ -477,11 +478,7 @@ function question(r) {
       submit(r, { choice: b.dataset.id });
     }
   }));
-  app.querySelectorAll("[data-move]").forEach((b) => b.addEventListener("click", () => {
-    const i = +b.dataset.move, j = i + +b.dataset.dir;
-    [d.order[i], d.order[j]] = [d.order[j], d.order[i]];
-    question(r);
-  }));
+  if (kind === "order") bindOrder($(".order"), $("#send"), (order) => { d.order = order; });
   const num = $("#num");
   const readNumber = () => {
     if ($("#val")) {                             // a slider: its value
@@ -538,14 +535,15 @@ function question(r) {
 }
 
 async function submit(r, answer) {
-  app.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  const buttons = app.querySelectorAll("button:enabled");
+  buttons.forEach((b) => { b.disabled = true; });
   try {
     await client.send({ t: "answer", round: r.id, answer });
     if (navigator.vibrate) navigator.vibrate(30);
   } catch (err) {
     const el = $("#err");
     if (el) el.textContent = errorText(lang, err);
-    app.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+    buttons.forEach((b) => { b.disabled = false; });
     app.querySelectorAll(".answer").forEach((x) => x.classList.remove("dim"));
   }
 }

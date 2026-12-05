@@ -112,6 +112,20 @@ Single choice, multiple choice and polls take 2–6 `\choice`, ordering question
 The type is inferred from the body when it is unambiguous (choices with one or several `*`,
 `\accept`, `\step`, `answer=true|false|<number>`).
 
+Write the steps of an ordering question from first to last.
+
+```latex
+\begin{quiz}[id=session-steps, type=order]{Put these steps in order.}
+  \step{Join the session}
+  \step{Read the question}
+  \step{Submit your answer}
+\end{quiz}
+```
+
+Participants see the steps shuffled. On a phone, drag anywhere on a card to move it, or use
+its up and down arrows. Tap **Submit** when the steps are in order. The whole sequence must match for full credit.
+Add `partial` to award a share of the points for each step in its correct position.
+
 Short-text answers are scored as the text students see: `\accept{AT\&T}` accepts
 `AT&T`, and `\accept{M\"unchen}` accepts `München`. Accents, escaped punctuation,
 nonbreaking spaces and ordinary text formatting use Hyperref's Unicode conversion.
